@@ -1,49 +1,31 @@
-name: Upload Python Package
-
+name: Publish 1.4.0
 on:
   push:
-    # Sequence of patterns matched against refs/tags
-    tags:
-      - "*" # Push events to matching v*, i.e. v1.0, v20.15.10
-
-  # Allows you to run this workflow manually from the Actions tab
-  workflow_dispatch:
+    branches: ["agent/release-1.4.0"]
 
 jobs:
-  release:
-    name: Create Release
+  publish:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          # by default, it uses a depth of 1
-          # this fetches all history so that we can read each commit
-          fetch-depth: 0
-      - name: Generate Changelog
-        run: .github/release_message.sh > release_message.md
-      - name: Release
-        uses: softprops/action-gh-release@v2
+          ref: "9941ea5b19933c28c4a9ff772aa879a9153b24c0"
+      - uses: astral-sh/setup-uv@v7
         with:
-          body_path: release_message.md
-
-  deploy:
-    needs: release
-    strategy:
-      fail-fast: true
-      matrix:
-        python-version: ["3.13"]
-        os: [ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Build and publish
+          python-version: "3.13"
+      - name: Check release commit and build
+        run: |
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
+          python -c "import tomllib; assert tomllib.load(open('pyproject.toml', 'rb'))['project']['version'] == '1.4.0'"
+          uv build
+      - name: Publish to PyPI
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.POETRY_TOKEN }}
-        run: uv build && uv publish
+        run: uv publish
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: "Python 3.10–3.15 and NumPy 2 support. Preserve directed networks when reordering genes and correct graph orientation. Interactive visualization is available through the interactive extra."
+        run: gh release create "1.4.0" --target "9941ea5b19933c28c4a9ff772aa879a9153b24c0" --title "1.4.0" --notes "$NOTES"
