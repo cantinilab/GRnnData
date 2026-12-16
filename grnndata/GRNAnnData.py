@@ -9,9 +9,7 @@ import seaborn as sns
 import tqdm
 from anndata import AnnData
 from anndata import read_h5ad as anndata_read_h5ad
-from d3graph import d3graph
 from matplotlib import pyplot as plt
-from pyvis import network as pnx
 from sklearn.metrics.pairwise import cosine_similarity
 
 # Get the base seaborn color palette as hex list
@@ -37,92 +35,21 @@ class GRNAnnData(AnnData):
 
         @see https://anndata.readthedocs.io for more informaiotn on AnnData objects
         """
-        # if isinstance(args[0], AnnData) and "GRN" in args[0].varp:
-        #    args[0] = args[0].copy()
-        #     grn = args[0].varp["GRN"]
-        # elif grn is None:
-        #    raise ValueError("grn argument must be provided")
-        super(GRNAnnData, self).__init__(*args, **kwargs)
-        # Ensure GRN is stored in varp, not directly as an attribute
+        super().__init__(*args, **kwargs)
         if grn is not None:
             self.varp["GRN"] = grn
-        # Ensure GRN key exists even if grn is None
-        elif "GRN" not in self.varp:
-            self.varp["GRN"] = None
 
     def copy(self, filename: str | None = None) -> "GRNAnnData":
-        """Return a copy of the object."""
-        adata_copy = super().copy(filename=filename)
-
-        new_grn = None
-        if "GRN" in self.varp and self.varp["GRN"] is not None:
-            # Ensure the GRN matrix is copied as well
-            new_grn = self.varp["GRN"].copy()
-
-        return GRNAnnData(adata_copy, grn=new_grn)
+        """Copy all aligned arrays, including the network in varp."""
+        return GRNAnnData(super().copy(filename=filename))
 
     def __getitem__(self, index) -> "GRNAnnData":
-        """Return a sliced view or copy of the object."""
-        sliced_adata = super().__getitem__(index).copy()
+        """Subset both axes of the network in the selected gene order."""
+        subset = super().__getitem__(index)
+        if isinstance(subset, AnnData):
+            return GRNAnnData(subset.copy())
+        return subset
 
-        # If slicing resulted in something other than AnnData (e.g., a scalar), return it directly
-        if not isinstance(sliced_adata, AnnData):
-            return sliced_adata
-
-        # If the original GRN doesn't exist, return the sliced AnnData as GRNAnnData without a GRN
-        if "GRN" not in self.varp or self.varp["GRN"] is None:
-            return GRNAnnData(sliced_adata, grn=None)
-
-        original_grn = self.varp["GRN"]
-        new_grn = None
-
-        # Check if the variable dimension was sliced
-        if sliced_adata.n_vars < self.n_vars:
-            # Variables were sliced, subset the GRN accordingly
-            try:
-                # Find the integer indices of the remaining variables in the original object
-                original_var_indices = self.var_names.get_indexer(
-                    sliced_adata.var_names
-                )
-
-                if scipy.sparse.issparse(original_grn):
-                    # Slice sparse matrix: select rows, then columns
-                    new_grn = original_grn[original_var_indices][
-                        :, original_var_indices
-                    ]
-                elif isinstance(original_grn, np.ndarray):
-                    # Slice dense matrix using np.ix_ for correct indexing
-                    new_grn = original_grn[
-                        np.ix_(original_var_indices, original_var_indices)
-                    ]
-                else:
-                    # Fallback or error if GRN type is unexpected
-                    # For now, just pass None, but ideally handle or raise error
-                    new_grn = None
-            except Exception:
-                # If slicing fails for any reason, maybe default to no GRN?
-                # Or log a warning. For now, pass None.
-                import warnings
-
-                warnings.warn(
-                    "Failed to slice GRN matrix. Resulting GRNAnnData will have grn=None."
-                )
-                new_grn = None
-
-        elif sliced_adata.n_vars == self.n_vars:
-            # Variable dimension not sliced, keep a copy of the original GRN
-            new_grn = original_grn.copy()
-        # Else case (n_vars > self.n_vars) shouldn't happen with standard slicing
-
-        # Always return a GRNAnnData object
-        # The sliced_adata might be a view, creating GRNAnnData might implicitly copy?
-        # To be safe, explicitly copy the AnnData part if it's a view and we modified the GRN
-        # However, AnnData's __getitem__ often returns a view for performance.
-        # Let's stick to AnnData's default behavior regarding views/copies for the main data
-        # and just handle the GRN part.
-        return GRNAnnData(sliced_adata, grn=new_grn)
-
-    # add concat
     def concat(self, other):
         """
         concat two GRNAnnData objects
@@ -190,7 +117,7 @@ class GRNAnnData(AnnData):
             pd.DataFrame: The regulators of the GRN as a DataFrame with gene names as index and columns.
         """
         if "Regulators" not in self.varm:
-            return self.grn
+            return self.grn.T
         if scipy.sparse.issparse(self.varm["Regulators"]):
             data = self.varm["Regulators"].toarray()
         else:
@@ -208,7 +135,7 @@ class GRNAnnData(AnnData):
             pd.DataFrame: The targets of the GRN as a DataFrame with gene names as index and columns.
         """
         if "Targets" not in self.varm:
-            return self.grn.T
+            return self.grn
         if scipy.sparse.issparse(self.varm["Targets"]):
             data = self.varm["Targets"].toarray()
         else:
@@ -237,9 +164,7 @@ class GRNAnnData(AnnData):
         Returns:
             pd.DataFrame: The extracted scores as a DataFrame.
         """
-        dfgrn = self.grn  # .columns.name
-        dfgrn.columns.name = "targets"
-        dfgrn.index.name = "regulators"
+        dfgrn = self.grn.rename_axis(index="regulators", columns="targets")
         dfgrn = dfgrn.reset_index()
         dfgrn = dfgrn.melt(
             id_vars="regulators", var_name="targets", value_name="weight"
@@ -249,7 +174,8 @@ class GRNAnnData(AnnData):
 
     def __repr__(self):
         text = super().__repr__()
-        text += "\n    with a grn of {} elements".format((self.varp["GRN"] != 0).sum())
+        if "GRN" in self.varp:
+            text += "\n    with a grn of {} elements".format((self.varp["GRN"] != 0).sum())
         return "GR" + text[1:]
 
     def plot_subgraph(
@@ -306,7 +232,6 @@ class GRNAnnData(AnnData):
             top_connections.index.names = ["Gene1", "Gene2"]
             top_connections.name = "Weight"
             top_connections = top_connections.reset_index()
-            mat.index.name += "_2"
             # Set anything not in the top N connections to 0
             mask = mat.stack().isin(
                 top_connections.set_index(["Gene1", "Gene2"])["Weight"]
@@ -316,14 +241,13 @@ class GRNAnnData(AnnData):
         color = [palette[0]] * len(mat)
         if type(seed) is str:
             color[mat.columns.get_loc(seed)] = palette[1]
-        mat = mat.T
 
+        edge_colors = {}
         if color_overlap is not None:
             import matplotlib.cm as cm
             import matplotlib.colors as mcolors
 
             # Create a mapping from (geneA, geneB) to value
-            edge_colors = {}
             for _, row in color_overlap.iterrows():
                 edge_colors[(row["geneA"], row["geneB"])] = row["value"]
 
@@ -332,12 +256,18 @@ class GRNAnnData(AnnData):
             vmin, vmax = values.min(), values.max()
 
             # Create viridis colormap and normalizer
-            cmap = cm.get_cmap("viridis")
+            cmap = plt.get_cmap("viridis")
             norm = mcolors.Normalize(vmin=vmin, vmax=vmax)
 
         # print(mat)
         # print(color)
         if interactive:
+            try:
+                from d3graph import d3graph
+            except ImportError as exc:
+                raise ImportError(
+                    "Install grnndata[interactive] or pass interactive=False."
+                ) from exc
             d3 = d3graph()
             d3.graph(mat, color=None)
             d3.set_node_properties(color=color, fontcolor="#000000", **kwargs)
@@ -463,7 +393,6 @@ def from_anndata(adata):
     """converts an anndata with a varp['GRN'] to a GRNAnnData"""
     if "GRN" not in adata.varp:
         raise ValueError("GRN not found in adata.varp")
-    adata._X = adata.X
     return GRNAnnData(adata, grn=adata.varp["GRN"])
 
 
@@ -569,6 +498,6 @@ def from_embeddings(
     """
     a = adata.varm[layers]
     similarities = cosine_similarity(a)
-    similarities[similarities < 0.4] = 0
-    embeddings_gnndata = GRNAnnData(adata, grn=scipy.sparse.coo_array(similarities))
+    similarities[similarities < threshold] = 0
+    embeddings_gnndata = GRNAnnData(adata, grn=scipy.sparse.csr_matrix(similarities))
     return embeddings_gnndata

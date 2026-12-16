@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "grnndata"
-version = "1.3.2"
+version = "1.4.0"
 description = "Awesome gene regulatory network enhanced anndata"
 authors = [
     {name = "jkobject", email = "jkobject@gmail.com"}
@@ -12,7 +12,7 @@ authors = [
 readme = "README.md"
 license = "MIT"
 keywords = ["scRNAseq", "gene regulatory networks", "anndata", "scPRINT"]
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.16"
 
 dependencies = [
     "anndata>=0.8.0",
@@ -24,14 +24,15 @@ dependencies = [
     "leidenalg>=0.8.0",
     "natsort>=7.1.0",
     "powerlaw>=1.5.0",
-    "pyvis>=0.1.9",
-    "d3graph>=0.2.0",
     "scanpy>=1.10.0",
-    "numba>=0.56.0",  # This version supports Python 3.10
-    "setuptools>=58.0.0",
+    "pandas>=2",
+    "matplotlib>=3.6",
+    "seaborn>=0.12",
+    "tqdm>=4",
 ]
 
 [project.optional-dependencies]
+interactive = ["d3graph>=2.5.1"]
 dev = [
     "pytest>=7.4.3",
     "coverage>=7.3.2",
@@ -48,9 +49,6 @@ dev = [
 
 [project.urls]
 repository = "https://github.com/cantinilab/GRnnData"
-
-[project.scripts]
-grnndata = "grnndata.__main__:main"
 
 [tool.ruff]
 line-length = 88

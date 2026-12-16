@@ -31,45 +31,40 @@ The package has been designed together with the
 ## Install it from PyPI
 
 ```bash
-pip install grnndata
+uv add grnndata
 ```
+
+Python 3.10–3.15 is supported. On Python 3.15, if h5py builds from
+source, install HDF5 headers and pkg-config first (Ubuntu
+`sudo apt install libhdf5-dev pkg-config`, macOS `brew install hdf5 pkgconf`).
+
+Use `uv add "grnndata[interactive]"` for interactive graphs with d3graph,
+or pass `interactive=False` for a static plot. Version 1.4.0 preserves
+network alignment when reordering genes and uses the requested cosine
+threshold in `from_embeddings`. For an edge A → B, plots and the full
+network now agree with `get()`: `targets.loc["A", "B"]` and
+`regulators.loc["B", "A"]` both return the edge weight. Earlier full-network
+accessors and plots reversed these directions.
 
 ### Install it locally and run the notebooks:
 
 ```bash
 git clone https://github.com/cantinilab/GRnnData.git
-pip install -e GRnnData
+uv add --editable GRnnData
 ```
 
 ## Usage
 
 ```py
-from grnndata import GRNAnnData, read_h5ad
-from grnndata import utils
+import numpy as np
+from grnndata import GRNAnnData, read_h5ad, utils
 
-grn = np.random.rand(10,10)
-adata = anndata.AnnData(X=np.random.rand(10,10))
-
-grn = GRNAnnData(adata, grn=grn)
-
-print(grn) #shows the number of elements
-grn.varp['GRN'] or grn.grn #shows the GRN
-subgrn = grn.get(['gene1', 'gene2']) #only gets some elements from the GRN
-subgrn.targets #shows the target connections
-subgrn.plot() # displays the network
-
-subgrn.write_h5ad('grn.h5ad') #writes it
-read_h5ad('grn.h5ad') #reads it
-
-# or use some utils functions like:
-# compute_connectivities
-# get_centrality
-# compute_cluster
-# enrichment
-# metrics
-# see more in the documentation
-
-utils.some_function(grn)
+grn = GRNAnnData(np.ones((4, 2)), grn=np.array([[0, 1], [0, 0]]))
+grn.var_names = ["A", "B"]
+print(grn.get("A").targets)
+utils.compute_connectivities(grn)
+grn.write_h5ad("grn.h5ad")
+loaded = read_h5ad("grn.h5ad")
 ```
 
 GRnnData works similarly to anndata. Learn more about usages in the

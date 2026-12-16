@@ -309,7 +309,8 @@ def metrics(grn):
     Returns:
         dict : {is_connected: bool, scale_freeness: float}
     """
-    G = nx.from_numpy_array(grn.varp["GRN"])
+    matrix = grn.varp["GRN"]
+    G = nx.from_scipy_sparse_array(matrix) if issparse(matrix) else nx.from_numpy_array(matrix)
     # sw_sig = nx.sigma(G) # commented because too long
     conn = nx.is_connected(G)
     # clust_coef = nx.average_clustering(G)
